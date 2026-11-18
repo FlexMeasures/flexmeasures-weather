@@ -7,7 +7,7 @@ from flexmeasures.data.models.time_series import Sensor
 from flexmeasures.data.transactional import task_with_status_report
 from flexmeasures.data.config import db
 
-from .. import flexmeasures_weather_bp
+from .. import WEATHER_SENSOR_ATTRIBUTE, flexmeasures_weather_bp
 from .schemas.weather_sensor import WeatherSensorSchema
 from ..utils.modeling import (
     get_or_create_weather_station,
@@ -93,6 +93,16 @@ def add_weather_sensor(**args):
         click.echo(
             f"[FLEXMEASURES-WEATHER] A '{args['name']}' weather sensor already exists on asset {weather_station.name} (ID {weather_station.id})."
         )
+        if not (sensor.attributes or {}).get(WEATHER_SENSOR_ATTRIBUTE):
+            # Sensors registered before the marker existed get it here, so they receive forecasts.
+            sensor.attributes = {
+                **(sensor.attributes or {}),
+                WEATHER_SENSOR_ATTRIBUTE: True,
+            }
+            db.session.commit()
+            click.echo(
+                f"[FLEXMEASURES-WEATHER] Marked sensor {sensor.id} as a weather sensor, so it receives forecasts."
+            )
         return
     fm_sensor_specs = get_supported_sensor_spec(args["name"])
     fm_sensor_specs["generic_asset"] = weather_station
@@ -101,7 +111,10 @@ def add_weather_sensor(**args):
     fm_sensor_specs.pop("OWM_sensor_name")
     fm_sensor_specs.pop("WAPI_sensor_name")
     sensor = Sensor(**fm_sensor_specs)
-    sensor.attributes = fm_sensor_specs["attributes"]
+    sensor.attributes = {
+        **fm_sensor_specs["attributes"],
+        WEATHER_SENSOR_ATTRIBUTE: True,
+    }
 
     db.session.add(sensor)
     db.session.commit()

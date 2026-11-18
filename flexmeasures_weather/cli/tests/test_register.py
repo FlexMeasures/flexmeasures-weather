@@ -2,6 +2,8 @@ import pytest
 from flexmeasures import Sensor
 from flexmeasures.data.models.generic_assets import GenericAsset, GenericAssetType
 
+from ... import WEATHER_SENSOR_ATTRIBUTE
+from ...sensor_specs import mapping
 from ..commands import add_weather_sensor
 from .utils import cli_params_from_dict
 
@@ -38,6 +40,8 @@ def test_register_weather_sensor(app, fresh_db):
     assert "entity address" not in result.output
     sensor = Sensor.query.filter(Sensor.name == sensor_params["name"]).one_or_none()
     assert sensor is not None
+    assert sensor.attributes[WEATHER_SENSOR_ATTRIBUTE] is True
+    assert all(WEATHER_SENSOR_ATTRIBUTE not in spec["attributes"] for spec in mapping)
 
 
 def test_register_weather_sensor_twice(app, fresh_db):
@@ -46,6 +50,26 @@ def test_register_weather_sensor_twice(app, fresh_db):
     assert "Successfully created weather sensor with ID" in result.output
     result = runner.invoke(add_weather_sensor, cli_params_from_dict(sensor_params))
     assert "already exists" in result.output
+
+
+def test_register_existing_sensor_marks_it(app, fresh_db, add_weather_sensors_fresh_db):
+    """Registering a sensor made before the marker existed marks it, once."""
+    sensor = add_weather_sensors_fresh_db["wind"]
+    fresh_db.session.flush()
+    sensor_id = sensor.id
+    asset_id = sensor.generic_asset.id
+    assert WEATHER_SENSOR_ATTRIBUTE not in (sensor.attributes or {})
+    args = ["--name", "wind speed", "--asset-id", str(asset_id)]
+    result = app.test_cli_runner().invoke(add_weather_sensor, args)
+    assert "already exists" in result.output
+    assert f"Marked sensor {sensor_id} as a weather sensor" in result.output
+    assert (
+        fresh_db.session.get(Sensor, sensor_id).attributes[WEATHER_SENSOR_ATTRIBUTE]
+        is True
+    )
+    result = app.test_cli_runner().invoke(add_weather_sensor, args)
+    assert "already exists" in result.output
+    assert "Marked sensor" not in result.output
 
 
 def test_register_weather_sensor_by_asset_id(

@@ -12,7 +12,7 @@ from flexmeasures.data.queries.sensors import query_sensors_by_proximity
 from flexmeasures.data import db
 from flexmeasures.utils import flexmeasures_inflection
 
-from .. import WEATHER_STATION_TYPE_NAME
+from .. import WEATHER_SENSOR_ATTRIBUTE, WEATHER_STATION_TYPE_NAME
 from .modeling import get_weather_station_by_asset_id
 
 
@@ -85,6 +85,11 @@ def is_on_weather_station(sensor: Sensor) -> bool:
     return asset_type is not None and asset_type.name == WEATHER_STATION_TYPE_NAME
 
 
+def is_registered_weather_sensor(sensor: Sensor) -> bool:
+    """Tell whether register-weather-sensor created or marked this sensor."""
+    return bool((sensor.attributes or {}).get(WEATHER_SENSOR_ATTRIBUTE))
+
+
 def find_weather_sensor_by_location(
     location: Tuple[float, float],
     max_degree_difference_for_nearest_weather_sensor: float,
@@ -102,9 +107,16 @@ def find_weather_sensor_by_location(
         GenericAsset.latitude == location[0],
         GenericAsset.longitude == location[1],
     )
-    exact_sensors = db.session.scalars(
-        exact_query.order_by(None).order_by(Sensor.id)
-    ).all()
+    exact_sensors = []
+    for sensor in db.session.scalars(exact_query.order_by(None).order_by(Sensor.id)):
+        # Sensors on other asset types may be the user's own measurements, so only take those registered for weather forecasts.
+        if is_on_weather_station(sensor) or is_registered_weather_sensor(sensor):
+            exact_sensors.append(sensor)
+        else:
+            current_app.logger.info(
+                f"[FLEXMEASURES-WEATHER] Skipping sensor {sensor.name} (ID {sensor.id}) on asset {sensor.generic_asset.name} (ID {sensor.generic_asset.id}), "
+                "as it was not registered as a weather sensor. Run register-weather-sensor with --asset-id to use it."
+            )
     # Prefer sensors on a weather station, as registration does; the sort is stable, so ties keep the lowest ID first.
     exact_sensors.sort(key=lambda sensor: not is_on_weather_station(sensor))
     if len(exact_sensors) > 1:

@@ -5,6 +5,7 @@ import pytest
 from flexmeasures.data.models.time_series import Sensor, TimedBelief
 from flexmeasures.data.models.generic_assets import GenericAsset, GenericAssetType
 
+from ... import WEATHER_SENSOR_ATTRIBUTE
 from ..commands import collect_weather_data
 from ...utils import weather
 from .utils import mock_api_response
@@ -104,6 +105,7 @@ def test_ambiguous_temperature_does_not_block_wind_forecasts(
         generic_asset=site,
         unit="°C",
         event_resolution=timedelta(hours=1),
+        attributes={WEATHER_SENSOR_ATTRIBUTE: True},
     )
     fresh_db.session.add(other_temperature)
     fresh_db.session.flush()
@@ -141,6 +143,7 @@ def test_get_weather_forecasts_on_non_station_asset(
     asset = sensor.generic_asset
     fresh_db.session.flush()
     asset.generic_asset_type = GenericAssetType(name="site")
+    sensor.attributes = {WEATHER_SENSOR_ATTRIBUTE: True}
     fresh_db.session.flush()
     sensor_id = sensor.id
     asset_id = asset.id
@@ -157,6 +160,47 @@ def test_get_weather_forecasts_on_non_station_asset(
     assert "on asset Test weather station" in result.output
     assert (
         fresh_db.session.query(TimedBelief).filter_by(sensor_id=sensor_id).count() == 2
+    )
+
+
+def test_own_site_sensor_does_not_receive_forecasts(
+    app, fresh_db, monkeypatch, run_as_cli, add_weather_sensors_fresh_db
+):
+    """A site's own 15-minute temperature sensor near a station is left alone, and does not fail the run."""
+    temperature = add_weather_sensors_fresh_db["temperature"]
+    station = temperature.generic_asset
+    own_sensor = Sensor(
+        name="temperature",
+        generic_asset=GenericAsset(
+            name="Site",
+            generic_asset_type=GenericAssetType(name="site"),
+            latitude=station.latitude + 0.1,
+            longitude=station.longitude,
+        ),
+        unit="°C",
+        event_resolution=timedelta(minutes=15),
+    )
+    fresh_db.session.add(own_sensor)
+    fresh_db.session.flush()
+    own_sensor_id = own_sensor.id
+    temperature_id = temperature.id
+    location = f"{station.latitude + 0.1},{station.longitude}"
+    monkeypatch.setitem(app.config, "WEATHERAPI_KEY", "dummy")
+    monkeypatch.setitem(app.config, "WEATHER_PROVIDER", "OWM")
+    monkeypatch.setattr(weather, "call_api", mock_api_response)
+
+    result = app.test_cli_runner().invoke(
+        collect_weather_data, ["--location", location]
+    )
+
+    assert "Reported task get-weather-forecasts status as True" in result.output
+    assert (
+        fresh_db.session.query(TimedBelief).filter_by(sensor_id=temperature_id).count()
+        == 2
+    )
+    assert (
+        fresh_db.session.query(TimedBelief).filter_by(sensor_id=own_sensor_id).count()
+        == 0
     )
 
 

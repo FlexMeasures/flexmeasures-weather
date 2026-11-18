@@ -6,7 +6,10 @@ from werkzeug.exceptions import Forbidden
 from flexmeasures.data.models.generic_assets import GenericAsset, GenericAssetType
 from flexmeasures.data.models.time_series import Sensor
 
-from flexmeasures_weather import DEFAULT_MAXIMAL_DEGREE_LOCATION_DISTANCE
+from flexmeasures_weather import (
+    DEFAULT_MAXIMAL_DEGREE_LOCATION_DISTANCE,
+    WEATHER_SENSOR_ATTRIBUTE,
+)
 from flexmeasures_weather.utils.locating import find_weather_sensor_by_location
 
 
@@ -52,6 +55,7 @@ def test_exact_sensor_on_other_asset_takes_precedence(
         generic_asset=asset,
         unit="°C",
         event_resolution=timedelta(hours=1),
+        attributes={WEATHER_SENSOR_ATTRIBUTE: True},
     )
     fresh_db.session.add(sensor)
     fresh_db.session.flush()
@@ -80,6 +84,7 @@ def test_multiple_exact_sensors_are_ambiguous(
             generic_asset=asset,
             unit="°C",
             event_resolution=timedelta(hours=1),
+            attributes={WEATHER_SENSOR_ATTRIBUTE: True},
         )
     )
     fresh_db.session.flush()
@@ -110,6 +115,7 @@ def test_exact_sensor_on_weather_station_beats_lower_id(
         ),
         unit="°C",
         event_resolution=timedelta(hours=1),
+        attributes={WEATHER_SENSOR_ATTRIBUTE: True},
     )
     fresh_db.session.add(site_sensor)
     fresh_db.session.flush()
@@ -131,6 +137,33 @@ def test_exact_sensor_on_weather_station_beats_lower_id(
         find_weather_sensor_by_location(location, 0.3, "temperature") == station_sensor
     )
     assert f"using sensor ID {station_sensor.id}" in caplog.text
+
+
+def test_unregistered_exact_sensor_on_other_asset_is_skipped(
+    fresh_db, add_weather_sensors_fresh_db, run_as_cli, caplog
+):
+    """A site's own sensor with a weather name does not receive forecasts, so the nearby station is used."""
+    nearby_sensor = add_weather_sensors_fresh_db["temperature"]
+    station = nearby_sensor.generic_asset
+    own_sensor = Sensor(
+        name="temperature",
+        generic_asset=GenericAsset(
+            name="Site",
+            generic_asset_type=GenericAssetType(name="site"),
+            latitude=station.latitude + 0.1,
+            longitude=station.longitude,
+        ),
+        unit="°C",
+        event_resolution=timedelta(minutes=15),
+    )
+    fresh_db.session.add(own_sensor)
+    fresh_db.session.flush()
+    with caplog.at_level("INFO"):
+        found = find_weather_sensor_by_location(
+            own_sensor.generic_asset.location, 0.3, "temperature"
+        )
+    assert found == nearby_sensor
+    assert f"Skipping sensor temperature (ID {own_sensor.id})" in caplog.text
 
 
 def test_exact_sensor_lookup_requires_asset_access(
