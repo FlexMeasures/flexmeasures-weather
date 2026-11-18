@@ -92,6 +92,47 @@ def test_multiple_exact_sensors_are_ambiguous(
     assert f"using sensor ID {expected.id}" in caplog.text
 
 
+def test_exact_sensor_on_weather_station_beats_lower_id(
+    fresh_db, add_weather_sensors_fresh_db, run_as_cli, caplog
+):
+    """A sensor on a weather station wins over an older sensor on another asset at the same spot."""
+    station_type = add_weather_sensors_fresh_db[
+        "temperature"
+    ].generic_asset.generic_asset_type
+    location = (10.0, 20.0)
+    site_sensor = Sensor(
+        name="temperature",
+        generic_asset=GenericAsset(
+            name="Site",
+            generic_asset_type=GenericAssetType(name="site"),
+            latitude=location[0],
+            longitude=location[1],
+        ),
+        unit="°C",
+        event_resolution=timedelta(hours=1),
+    )
+    fresh_db.session.add(site_sensor)
+    fresh_db.session.flush()
+    station_sensor = Sensor(
+        name="temperature",
+        generic_asset=GenericAsset(
+            name="Station",
+            generic_asset_type=station_type,
+            latitude=location[0],
+            longitude=location[1],
+        ),
+        unit="°C",
+        event_resolution=timedelta(hours=1),
+    )
+    fresh_db.session.add(station_sensor)
+    fresh_db.session.flush()
+    assert site_sensor.id < station_sensor.id
+    assert (
+        find_weather_sensor_by_location(location, 0.3, "temperature") == station_sensor
+    )
+    assert f"using sensor ID {station_sensor.id}" in caplog.text
+
+
 def test_exact_sensor_lookup_requires_asset_access(
     fresh_db, add_weather_sensors_fresh_db
 ):

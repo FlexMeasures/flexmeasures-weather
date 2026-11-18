@@ -79,6 +79,12 @@ def get_locations(
     return locations
 
 
+def is_on_weather_station(sensor: Sensor) -> bool:
+    """Tell whether the sensor belongs to an asset of the weather station type."""
+    asset_type = sensor.generic_asset.generic_asset_type
+    return asset_type is not None and asset_type.name == WEATHER_STATION_TYPE_NAME
+
+
 def find_weather_sensor_by_location(
     location: Tuple[float, float],
     max_degree_difference_for_nearest_weather_sensor: float,
@@ -97,8 +103,10 @@ def find_weather_sensor_by_location(
         GenericAsset.longitude == location[1],
     )
     exact_sensors = db.session.scalars(
-        exact_query.order_by(None).order_by(Sensor.id).limit(2)
+        exact_query.order_by(None).order_by(Sensor.id)
     ).all()
+    # Prefer sensors on a weather station, as registration does; the sort is stable, so ties keep the lowest ID first.
+    exact_sensors.sort(key=lambda sensor: not is_on_weather_station(sensor))
     if len(exact_sensors) > 1:
         current_app.logger.warning(
             f"[FLEXMEASURES-WEATHER] Multiple '{sensor_name}' sensors found at {location}; "
