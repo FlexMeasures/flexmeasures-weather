@@ -3,7 +3,7 @@ from types import SimpleNamespace
 import pytest
 
 from flexmeasures import Asset
-from flexmeasures.data.models.generic_assets import GenericAssetType
+from flexmeasures.data.models.generic_assets import GenericAsset, GenericAssetType
 
 import flexmeasures_weather.utils.modeling as modeling
 from flexmeasures_weather import DEFAULT_DATA_SOURCE_NAME, DEFAULT_WEATHER_STATION_NAME
@@ -14,6 +14,7 @@ from flexmeasures_weather.utils.modeling import (
     get_or_create_owm_data_source_for_derived_data,
     get_or_create_weather_account,
     get_or_create_weather_station,
+    get_or_create_weather_station_type,
 )
 
 
@@ -37,6 +38,46 @@ def test_station_name_skips_existing_public_assets(app, fresh_db, monkeypatch):
     fresh_db.session.flush()
     assert first.name == "x" * 80
     assert second.name == "x" * 78 + "-2"
+
+
+def add_site_at(db, latitude: float, longitude: float) -> GenericAsset:
+    site_type = GenericAssetType(name="building")
+    site = GenericAsset(
+        name="Site",
+        generic_asset_type=site_type,
+        latitude=latitude,
+        longitude=longitude,
+    )
+    db.session.add_all([site_type, site])
+    db.session.flush()
+    return site
+
+
+def test_weather_station_ignores_other_asset_at_same_location(fresh_db):
+    """Another asset at the same location is not mistaken for the weather station."""
+    site = add_site_at(fresh_db, 52, 5)
+
+    weather_station = get_or_create_weather_station(52, 5)
+
+    assert weather_station.id != site.id
+    assert weather_station.generic_asset_type == get_or_create_weather_station_type()
+
+
+def test_existing_weather_station_found_next_to_other_asset(fresh_db):
+    """An existing weather station is found, even if another asset shares its location."""
+    add_site_at(fresh_db, 52, 5)
+    existing_station = GenericAsset(
+        name=DEFAULT_WEATHER_STATION_NAME,
+        generic_asset_type=get_or_create_weather_station_type(),
+        latitude=52,
+        longitude=5,
+    )
+    fresh_db.session.add(existing_station)
+    fresh_db.session.flush()
+
+    weather_station = get_or_create_weather_station(52, 5)
+
+    assert weather_station.id == existing_station.id
 
 
 # The version-branch tests below still use monkeypatching to isolate source
