@@ -35,6 +35,36 @@ flexmeasures weather get-weather-forecasts --location 30,40
 
 You can also pass `--asset-id` to use an asset's coordinates. The command still selects sensors by location, so the ID does not restrict the selected sensors to that asset.
 
+The same import can run as a recurring task. Register the weather sensors on a weather-station asset, put its ID
+in a YAML file such as `weather-automation.yml`:
+
+```yaml
+weather-station: 123
+```
+
+Then create an hourly automation:
+
+```bash
+flexmeasures add automation \
+    --asset 123 \
+    --name "Hourly weather forecasts" \
+    --cron "5 * * * *" \
+    --timezone Europe/Amsterdam \
+    --type weather-forecasts \
+    --config weather-automation.yml
+```
+
+Weather imports run on the `ingestion` queue. The automation runner and an ingestion
+worker must both load this plugin. The provider and API key remain server settings and
+are not stored in the automation.
+
+Moving a station from the CLI to an automation changes the data source its new forecasts are recorded under.
+The CLI records them under the weather provider's source (named after `WEATHER_DATA_SOURCE_NAME`), and irradiance under "FlexMeasures <that name>".
+The automation records all of them, irradiance included, under a source of its own: it has the same name, but it is a different source, with the `WeatherForecastImporter` model and the station in its configuration.
+Anything reading forecasts regardless of source keeps working.
+Anything that selects forecasts by the CLI's source (for instance a forecaster regressor or a report with a source filter) needs to select the automation's source instead,
+which the automation's page shows.
+
 The `--location` option can also describe a bounding box and generate a grid; see `flexmeasures weather get-weather-forecasts --help`. The current database-saving implementation saves only the final grid location, so use separate single-location calls when saving multiple locations to the database.
 
 Alternatively, save the provider's hourly forecast entries as JSON files:
