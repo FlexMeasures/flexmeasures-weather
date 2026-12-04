@@ -7,7 +7,7 @@ from flexmeasures.data.models.time_series import Sensor
 from flexmeasures.data.transactional import task_with_status_report
 from flexmeasures.data.config import db
 
-from .. import flexmeasures_weather_bp
+from .. import WEATHER_SENSOR_ATTRIBUTE, flexmeasures_weather_bp
 from .schemas.weather_sensor import WeatherSensorSchema
 from ..utils.modeling import (
     get_or_create_weather_station,
@@ -43,7 +43,7 @@ supported_sensors_list = ", ".join(
     "--asset-id",
     required=False,
     type=int,
-    help="The asset id of the weather station (you can also give its location).",
+    help="The ID of the asset for the sensor (you can also give its location).",
 )
 @click.option(
     "--latitude",
@@ -91,8 +91,18 @@ def add_weather_sensor(**args):
     ).one_or_none()
     if sensor:
         click.echo(
-            f"[FLEXMEASURES-WEATHER] A '{args['name']}' weather sensor already exists at this weather station (the station's ID is {weather_station.id})."
+            f"[FLEXMEASURES-WEATHER] A '{args['name']}' weather sensor already exists on asset {weather_station.name} (ID {weather_station.id})."
         )
+        if not (sensor.attributes or {}).get(WEATHER_SENSOR_ATTRIBUTE):
+            # Sensors registered before the marker existed get it here, so they receive forecasts.
+            sensor.attributes = {
+                **(sensor.attributes or {}),
+                WEATHER_SENSOR_ATTRIBUTE: True,
+            }
+            db.session.commit()
+            click.echo(
+                f"[FLEXMEASURES-WEATHER] Marked sensor {sensor.id} as a weather sensor, so it receives forecasts."
+            )
         return
     fm_sensor_specs = get_supported_sensor_spec(args["name"])
     fm_sensor_specs["generic_asset"] = weather_station
@@ -101,15 +111,15 @@ def add_weather_sensor(**args):
     fm_sensor_specs.pop("OWM_sensor_name")
     fm_sensor_specs.pop("WAPI_sensor_name")
     sensor = Sensor(**fm_sensor_specs)
-    sensor.attributes = fm_sensor_specs["attributes"]
+    sensor.attributes = {
+        **fm_sensor_specs["attributes"],
+        WEATHER_SENSOR_ATTRIBUTE: True,
+    }
 
     db.session.add(sensor)
     db.session.commit()
     click.echo(
-        f"[FLEXMEASURES-WEATHER] Successfully created weather sensor with ID {sensor.id}, at weather station with ID {weather_station.id}"
-    )
-    click.echo(
-        f"[FLEXMEASURES-WEATHER] You can access this sensor at its entity address {sensor.entity_address}"
+        f"[FLEXMEASURES-WEATHER] Successfully created weather sensor with ID {sensor.id}, on asset {weather_station.name} (ID {weather_station.id})"
     )
 
 
@@ -128,7 +138,7 @@ def add_weather_sensor(**args):
     "--asset-id",
     type=int,
     required=False,
-    help="ID of a weather station asset - forecasts will be gotten for its location. If present, --location will be ignored.",
+    help="ID of an asset - forecasts will be gotten for its location. If present, --location will be ignored.",
 )
 @click.option(
     "--store-in-db/--store-as-json-files",

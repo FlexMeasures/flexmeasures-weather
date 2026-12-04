@@ -208,6 +208,25 @@ def collect_weather_forecasts(  # noqa: C901
         f"[FLEXMEASURES-WEATHER] Called weather provider {provider} API successfully at {now}."
     )
 
+    # look up each sensor once, so the output says which sensor each quantity goes to
+    for sensor_specs in mapping:
+        label = sensor_specs[f"{provider}_sensor_name"]
+        if any(label in fc for fc in forecasts):
+            sensor = get_weather_sensor(
+                sensor_specs,
+                location,
+                weather_sensors,
+                max_degree_difference_for_nearest_weather_sensor,
+                find_nearby=not use_only_given_sensors,
+            )
+            if sensor is not None:
+                asset = sensor.generic_asset
+                click.echo(
+                    f"[FLEXMEASURES-WEATHER] Using sensor {sensor.name} (ID {sensor.id}) "
+                    f"on asset {asset.name} (ID {asset.id}, "
+                    f"location {asset.latitude}, {asset.longitude})."
+                )
+
     # loop through forecasts, including the one of current hour (horizon 0)
     for fc in forecasts:
         time_key = fc["dt"] if provider == "OWM" else fc["time_epoch"]
@@ -225,9 +244,6 @@ def collect_weather_forecasts(  # noqa: C901
                     find_nearby=not use_only_given_sensors,
                 )
                 if weather_sensor is not None:
-                    click.echo(
-                        f"Found pre-configured weather sensor {weather_sensor.name} ..."
-                    )
                     if weather_sensor not in db_forecasts:
                         db_forecasts[weather_sensor] = []
 
@@ -306,7 +322,7 @@ def get_weather_sensor(
     sensor_specs: dict,
     location: Tuple[float, float],
     weather_sensors: Dict[str, Sensor],
-    max_degree_difference_for_nearest_weather_sensor: int,
+    max_degree_difference_for_nearest_weather_sensor: float,
     find_nearby: bool = True,
 ) -> Sensor | None:
     """Get the weather sensor for this own response label and location, if we haven't retrieved it already."""
