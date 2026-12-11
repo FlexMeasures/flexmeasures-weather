@@ -72,6 +72,25 @@ def process_weatherapi_data(
     return relevant
 
 
+REDACTED = "***"
+
+
+def get_without_leaking_key(url: str, api_key: str) -> requests.Response:
+    """GET a weather API's URL, which holds the API key as a query parameter, without the key in the error a failed request raises.
+
+    When the request cannot be sent (e.g. a connection error or a timeout), requests puts the full URL into its error message.
+    That message ends up in logs, in the error a failed automation run records (shown to whoever may read the automation, and in monitoring digests),
+    and in the job's stored traceback.
+    So such an error is raised again as the same kind of error, with the key replaced, and without the original error attached.
+    """
+    try:
+        return requests.get(url)
+    except requests.RequestException as exc:
+        message = str(exc).replace(api_key, REDACTED) if api_key else str(exc)
+        redacted = type(exc)(message)
+    raise redacted from None
+
+
 def call_openweatherapi(
     api_key: str, location: Tuple[float, float]
 ) -> Tuple[datetime, List[Dict]]:
@@ -82,8 +101,9 @@ def call_openweatherapi(
     """
     check_openweathermap_version(API_VERSION)
     query_str = f"lat={location[0]}&lon={location[1]}&units=metric&exclude=minutely,daily,alerts&appid={api_key}"
-    res = requests.get(
-        f"http://api.openweathermap.org/data/{API_VERSION}/onecall?{query_str}"
+    res = get_without_leaking_key(
+        f"https://api.openweathermap.org/data/{API_VERSION}/onecall?{query_str}",
+        api_key,
     )
     assert (
         res.status_code == 200
@@ -117,8 +137,8 @@ def call_weatherapi(
 
     latitude, longitude = location[0], location[1]
 
-    query_str = f"http://api.weatherapi.com/v1/forecast.json?key={api_key}&q={latitude},{longitude}&days={days}&aqi=yes&alerts=yes"
-    res = requests.get(query_str)
+    query_str = f"https://api.weatherapi.com/v1/forecast.json?key={api_key}&q={latitude},{longitude}&days={days}&aqi=yes&alerts=yes"
+    res = get_without_leaking_key(query_str, api_key)
 
     assert (
         res.status_code == 200
