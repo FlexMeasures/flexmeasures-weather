@@ -14,6 +14,7 @@ from flexmeasures_weather.utils.modeling import (
     get_or_create_owm_data_source_for_derived_data,
     get_or_create_weather_account,
     get_or_create_weather_station,
+    get_weather_station_by_asset_id,
 )
 
 
@@ -37,6 +38,33 @@ def test_station_name_skips_existing_public_assets(app, fresh_db, monkeypatch):
     fresh_db.session.flush()
     assert first.name == "x" * 80
     assert second.name == "x" * 78 + "-2"
+
+
+def test_weather_station_found_by_its_own_asset_id(fresh_db):
+    # Create other assets first, so the station's id differs from its type's id
+    building = GenericAssetType(name="building")
+    fresh_db.session.add_all(
+        [Asset(name=f"Site {i}", generic_asset_type=building) for i in range(2)]
+    )
+    station = get_or_create_weather_station(52, 5)
+    fresh_db.session.flush()
+    assert station.id != station.generic_asset_type_id
+
+    assert get_weather_station_by_asset_id(station.id) == station
+
+
+def test_asset_id_of_other_asset_is_rejected(fresh_db):
+    site = Asset(
+        name="Site",
+        generic_asset_type=GenericAssetType(name="building"),
+        latitude=52,
+        longitude=5,
+    )
+    fresh_db.session.add(site)
+    fresh_db.session.flush()
+
+    with pytest.raises(Exception, match="is not a weather station"):
+        get_weather_station_by_asset_id(site.id)
 
 
 # The version-branch tests below still use monkeypatching to isolate source

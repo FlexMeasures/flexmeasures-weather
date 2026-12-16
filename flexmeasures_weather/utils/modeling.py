@@ -119,12 +119,14 @@ def get_or_create_weather_station(latitude: float, longitude: float) -> GenericA
 
 
 def get_weather_station_by_asset_id(asset_id: int) -> GenericAsset:
-    weather_station = GenericAsset.query.filter(
-        GenericAsset.generic_asset_type_id == asset_id
-    ).one_or_none()
+    weather_station = db.session.get(GenericAsset, asset_id)
     if weather_station is None:
         raise Exception(
             f"[FLEXMEASURES-WEATHER] Weather station is not present for the given asset id '{asset_id}'."
+        )
+    if weather_station.generic_asset_type.name != WEATHER_STATION_TYPE_NAME:
+        raise Exception(
+            f"[FLEXMEASURES-WEATHER] Asset {weather_station} is not a weather station."
         )
 
     if weather_station.latitude is None or weather_station.longitude is None:
