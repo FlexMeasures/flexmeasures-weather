@@ -124,4 +124,8 @@ def get_location_by_asset_id(asset_id: int) -> Tuple[float, float]:
         raise Exception(
             f"Asset {asset} does not seem to be a weather station we should use ― we expect an asset with type '{WEATHER_STATION_TYPE_NAME}'."
         )
+    if asset.latitude is None or asset.longitude is None:
+        raise Exception(
+            f"[FLEXMEASURES-WEATHER] Weather station {asset} is missing location information [Latitude, Longitude]."
+        )
     return (asset.latitude, asset.longitude)
