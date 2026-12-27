@@ -14,7 +14,7 @@ from flexmeasures.data import db
 from flexmeasures.utils import flexmeasures_inflection
 
 from .. import WEATHER_SENSOR_ATTRIBUTE, WEATHER_STATION_TYPE_NAME
-from ..sensor_specs import mapping
+from ..sensor_specs import HOURLY, mapping
 from .modeling import get_weather_station_by_asset_id
 
 
@@ -158,19 +158,20 @@ def find_weather_sensor_by_location(
     return weather_sensor
 
 
-def find_all_weather_sensors() -> List[Sensor]:
-    """Find each sensor that weather forecasts can be saved to: with a supported name and resolution, on a weather station or registered."""
+def find_hourly_weather_sensors() -> List[Sensor]:
+    """Find the hourly sensors that weather forecasts can be saved to: with a supported name, on a weather station or registered."""
     sensors = db.session.scalars(
         select(Sensor)
-        .filter(Sensor.name.in_([spec["fm_sensor_name"] for spec in mapping]))
+        .filter(
+            Sensor.name.in_([spec["fm_sensor_name"] for spec in mapping]),
+            Sensor.event_resolution == HOURLY,
+        )
         .order_by(Sensor.id)
     )
-    resolutions = {spec["fm_sensor_name"]: spec["event_resolution"] for spec in mapping}
     return [
         sensor
         for sensor in sensors
-        if sensor.event_resolution == resolutions[sensor.name]
-        and (is_on_weather_station(sensor) or is_registered_weather_sensor(sensor))
+        if is_on_weather_station(sensor) or is_registered_weather_sensor(sensor)
     ]
 
 

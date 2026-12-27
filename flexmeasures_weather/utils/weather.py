@@ -17,7 +17,7 @@ from flexmeasures.data.utils import save_to_db
 
 from flexmeasures_weather import DEFAULT_MAXIMAL_DEGREE_LOCATION_DISTANCE
 from .locating import find_weather_sensor_by_location
-from ..sensor_specs import interpolation_attributes, mapping
+from ..sensor_specs import HOURLY, mapping
 from .modeling import (
     get_or_create_owm_data_source,
     get_or_create_owm_data_source_for_derived_data,
@@ -360,29 +360,14 @@ def get_weather_sensor(
         weather_sensor = None
     if (
         weather_sensor is not None
-        and weather_sensor.event_resolution != sensor_specs["event_resolution"]
+        # Sensors registered before we recorded moments are hourly, and still get forecasts.
+        and weather_sensor.event_resolution
+        not in (sensor_specs["event_resolution"], HOURLY)
     ):
         raise Exception(
             f"[FLEXMEASURES-WEATHER] The weather sensor found for {sensor_name} has an unfitting event resolution (should be {sensor_specs['event_resolution']}, but is {weather_sensor.event_resolution}."
         )
     return weather_sensor
-
-
-def set_missing_interpolation_attributes(sensor: Sensor) -> dict[str, str]:
-    """Let the sensor say how its signal moves between its hourly values, unless it (or its asset) says something about that already.
-
-    Returns the attributes that were set.
-    """
-    if any(sensor.has_attribute(key) for key in interpolation_attributes):
-        return {}
-    spec = get_supported_sensor_spec(sensor.name) or {}
-    attributes = {
-        key: value
-        for key, value in spec.get("attributes", {}).items()
-        if key in interpolation_attributes
-    }
-    sensor.attributes = {**(sensor.attributes or {}), **attributes}
-    return attributes
 
 
 def save_forecasts_as_json(

@@ -14,7 +14,7 @@ from ..utils.modeling import (
     get_weather_station_by_asset_id,
 )
 from ..utils.locating import (
-    find_all_weather_sensors,
+    find_hourly_weather_sensors,
     get_locations,
     get_location_by_asset_id,
 )
@@ -23,7 +23,13 @@ from ..utils.weather import (
     save_forecasts_in_db,
     save_forecasts_as_json,
     get_supported_sensor_spec,
-    set_missing_interpolation_attributes,
+)
+from ..utils.updating import (
+    has_own_settings,
+    is_for_a_moment,
+    make_instantaneous,
+    refresh_most_recent_beliefs,
+    smooth_hourly_sensor,
 )
 from ..sensor_specs import mapping
 
@@ -131,40 +137,81 @@ def add_weather_sensor(**args):
 @flexmeasures_weather_bp.cli.command("update-sensors")
 @with_appcontext
 @click.option(
+    "--sensor",
+    "sensor_ids",
+    type=int,
+    multiple=True,
+    help="Only update the weather sensor with this ID. Can be used multiple times. By default, all weather sensors are updated.",
+)
+@click.option(
     "--dry-run",
     is_flag=True,
-    help="Only list what would change, without saving it.",
+    help="Only list what would change.",
 )
-def update_weather_sensors(dry_run: bool):
+@click.option(
+    "--yes",
+    "skip_confirmation",
+    is_flag=True,
+    help="Do not ask for confirmation.",
+)
+def update_weather_sensors(
+    sensor_ids: tuple[int, ...], dry_run: bool, skip_confirmation: bool
+):
     """
-    Let existing weather sensors say how their signal moves between their hourly values.
+    Update hourly weather sensors that were registered with an earlier version of this plugin.
 
-    New sensors get these attributes (interpolate, and cell-method where needed) when they are registered.
-    FlexMeasures (from v1.3.0) uses them to forecast with a signal that moves gradually, rather than one that jumps every hour.
-    Sensors that have either attribute already (or whose asset does) are left alone.
+    Temperature, cloud cover and irradiance are values for a moment, so their sensors get a resolution of zero.
+    Their data keeps its values, event starts and recording times.
+    Wind speed sensors stay hourly, and get an attribute that lets FlexMeasures (from v1.3.0) forecast with a smooth curve.
+
+    Sensors that have the attribute interpolate or cell-method already (or whose asset does) are left alone.
+    Undoing a change of the resolution takes a backup of the database, so make one first.
     """
-    updated = skipped = 0
-    for sensor in find_all_weather_sensors():
+    sensors = find_hourly_weather_sensors()
+    unknown_ids = set(sensor_ids) - {sensor.id for sensor in sensors}
+    if unknown_ids:
+        click.echo(
+            f"[FLEXMEASURES-WEATHER] Not an hourly weather sensor: {', '.join(map(str, sorted(unknown_ids)))}."
+        )
+        raise click.Abort
+    to_update = []
+    for sensor in sensors:
+        if sensor_ids and sensor.id not in sensor_ids:
+            continue
         asset = sensor.generic_asset
-        label = f"sensor {sensor.name} (ID {sensor.id}) on asset {asset.name} (ID {asset.id})"
-        attributes = set_missing_interpolation_attributes(sensor)
-        if attributes:
-            updated += 1
-            settings = ", ".join(f"{key}: {value}" for key, value in attributes.items())
-            click.echo(
-                f"[FLEXMEASURES-WEATHER] {'Would set' if dry_run else 'Setting'} on {label}: {settings}."
-            )
+        label = f"Sensor {sensor.name} (ID {sensor.id}) on asset {asset.name} (ID {asset.id})"
+        if has_own_settings(sensor):
+            change = "is left alone, as it has settings of its own"
         else:
-            skipped += 1
-            click.echo(
-                f"[FLEXMEASURES-WEATHER] Leaving {label} alone, as it has settings of its own."
+            to_update.append(sensor)
+            change = (
+                "gets a resolution of zero"
+                if is_for_a_moment(sensor)
+                else "gets a smooth curve in forecasts"
             )
+        click.echo(f"[FLEXMEASURES-WEATHER] {label} {change}.")
+    if not to_update:
+        click.echo("[FLEXMEASURES-WEATHER] No weather sensors to update.")
+        return
     if dry_run:
-        db.session.rollback()
-    else:
-        db.session.commit()
+        click.echo("[FLEXMEASURES-WEATHER] Dry run: nothing was changed.")
+        return
+    if not skip_confirmation:
+        click.confirm(
+            f"[FLEXMEASURES-WEATHER] Update {len(to_update)} weather sensor(s)? Make a backup of the database first, and pause weather imports.",
+            abort=True,
+        )
+    number_of_updated_beliefs = 0
+    for sensor in to_update:
+        if is_for_a_moment(sensor):
+            number_of_updated_beliefs += make_instantaneous(sensor)
+        else:
+            smooth_hourly_sensor(sensor)
+    if number_of_updated_beliefs:
+        refresh_most_recent_beliefs()
+    db.session.commit()
     click.echo(
-        f"[FLEXMEASURES-WEATHER] {'Would update' if dry_run else 'Updated'} {updated} weather sensor(s), and left {skipped} alone."
+        f"[FLEXMEASURES-WEATHER] Updated {len(to_update)} weather sensor(s), with {number_of_updated_beliefs} recorded value(s) converted."
     )
 
 
