@@ -17,7 +17,7 @@ from flexmeasures.data.utils import save_to_db
 
 from flexmeasures_weather import DEFAULT_MAXIMAL_DEGREE_LOCATION_DISTANCE
 from .locating import find_weather_sensor_by_location
-from ..sensor_specs import get_interpolation_attributes, mapping
+from ..sensor_specs import interpolation_attributes, mapping
 from .modeling import (
     get_or_create_owm_data_source,
     get_or_create_owm_data_source_for_derived_data,
@@ -246,7 +246,6 @@ def collect_weather_forecasts(  # noqa: C901
                     f"on asset {asset.name} (ID {asset.id}, "
                     f"location {asset.latitude}, {asset.longitude})."
                 )
-                ensure_interpolation_attributes(sensor, provider)
 
     # loop through forecasts, including the one of current hour (horizon 0)
     for fc in forecasts:
@@ -369,16 +368,21 @@ def get_weather_sensor(
     return weather_sensor
 
 
-def ensure_interpolation_attributes(sensor: Sensor, provider: str):
-    """Let the sensor say how its signal moves between its hourly values, unless it (or its asset) says something about that already."""
-    if sensor.has_attribute("cell-method") or sensor.has_attribute("interpolate"):
-        return
-    attributes = get_interpolation_attributes(sensor.name, provider)
+def set_missing_interpolation_attributes(sensor: Sensor) -> dict[str, str]:
+    """Let the sensor say how its signal moves between its hourly values, unless it (or its asset) says something about that already.
+
+    Returns the attributes that were set.
+    """
+    if any(sensor.has_attribute(key) for key in interpolation_attributes):
+        return {}
+    spec = get_supported_sensor_spec(sensor.name) or {}
+    attributes = {
+        key: value
+        for key, value in spec.get("attributes", {}).items()
+        if key in interpolation_attributes
+    }
     sensor.attributes = {**(sensor.attributes or {}), **attributes}
-    click.echo(
-        f"[FLEXMEASURES-WEATHER] Set on sensor {sensor.name} (ID {sensor.id}): "
-        f"{', '.join(f'{key}: {value}' for key, value in attributes.items())}."
-    )
+    return attributes
 
 
 def save_forecasts_as_json(

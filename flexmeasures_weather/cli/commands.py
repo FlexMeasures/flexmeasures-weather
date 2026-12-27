@@ -13,12 +13,17 @@ from ..utils.modeling import (
     get_or_create_weather_station,
     get_weather_station_by_asset_id,
 )
-from ..utils.locating import get_locations, get_location_by_asset_id
+from ..utils.locating import (
+    find_all_weather_sensors,
+    get_locations,
+    get_location_by_asset_id,
+)
 from ..utils.filing import make_file_path
 from ..utils.weather import (
     save_forecasts_in_db,
     save_forecasts_as_json,
     get_supported_sensor_spec,
+    set_missing_interpolation_attributes,
 )
 from ..sensor_specs import mapping
 
@@ -120,6 +125,46 @@ def add_weather_sensor(**args):
     db.session.commit()
     click.echo(
         f"[FLEXMEASURES-WEATHER] Successfully created weather sensor with ID {sensor.id}, on asset {weather_station.name} (ID {weather_station.id})"
+    )
+
+
+@flexmeasures_weather_bp.cli.command("update-sensors")
+@with_appcontext
+@click.option(
+    "--dry-run",
+    is_flag=True,
+    help="Only list what would change, without saving it.",
+)
+def update_weather_sensors(dry_run: bool):
+    """
+    Let existing weather sensors say how their signal moves between their hourly values.
+
+    New sensors get these attributes (interpolate, and cell-method where needed) when they are registered.
+    FlexMeasures (from v1.3.0) uses them to forecast with a signal that moves gradually, rather than one that jumps every hour.
+    Sensors that have either attribute already (or whose asset does) are left alone.
+    """
+    updated = skipped = 0
+    for sensor in find_all_weather_sensors():
+        asset = sensor.generic_asset
+        label = f"sensor {sensor.name} (ID {sensor.id}) on asset {asset.name} (ID {asset.id})"
+        attributes = set_missing_interpolation_attributes(sensor)
+        if attributes:
+            updated += 1
+            settings = ", ".join(f"{key}: {value}" for key, value in attributes.items())
+            click.echo(
+                f"[FLEXMEASURES-WEATHER] {'Would set' if dry_run else 'Setting'} on {label}: {settings}."
+            )
+        else:
+            skipped += 1
+            click.echo(
+                f"[FLEXMEASURES-WEATHER] Leaving {label} alone, as it has settings of its own."
+            )
+    if dry_run:
+        db.session.rollback()
+    else:
+        db.session.commit()
+    click.echo(
+        f"[FLEXMEASURES-WEATHER] {'Would update' if dry_run else 'Updated'} {updated} weather sensor(s), and left {skipped} alone."
     )
 
 

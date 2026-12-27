@@ -13,6 +13,21 @@ weather_attributes = {
     "yearly_seasonality": True,
 }
 
+# These attributes let FlexMeasures (from v1.3.0) forecast with a signal that moves gradually between its hourly values,
+# rather than one that jumps every hour.
+# They are the same for each weather provider, so sensors can be reused after switching providers.
+# If the values of a provider turn out to stand for something else, they need sensors of their own.
+interpolation_attributes = ("cell-method", "interpolate")
+
+# Values for a moment (the start of the hour) are joined by straight lines.
+# We compute irradiance for that moment ourselves, and take cloud cover to be for that moment, too.
+# For temperature, comparing the values with measurements at airports is in line with a moment.
+moment_attributes = {"cell-method": "point", "interpolate": "linear"}
+
+# What the wind speeds stand for is unclear, so they count as hourly averages (the default of ``cell-method``),
+# and get a curve that preserves them.
+average_attributes = {"interpolate": "monotone"}
+
 
 mapping = [
     dict(
@@ -21,7 +36,7 @@ mapping = [
         WAPI_sensor_name="temp_c",
         unit="°C",
         event_resolution=timedelta(minutes=60),
-        attributes=weather_attributes,
+        attributes={**weather_attributes, **moment_attributes},
     ),
     dict(
         fm_sensor_name="wind speed",
@@ -29,7 +44,7 @@ mapping = [
         WAPI_sensor_name="wind_kph",
         unit="m/s",
         event_resolution=timedelta(minutes=60),
-        attributes=weather_attributes,
+        attributes={**weather_attributes, **average_attributes},
     ),
     dict(
         fm_sensor_name="cloud cover",
@@ -37,7 +52,7 @@ mapping = [
         WAPI_sensor_name="cloud",
         unit="%",
         event_resolution=timedelta(minutes=60),
-        attributes=weather_attributes,
+        attributes={**weather_attributes, **moment_attributes},
     ),
     dict(
         fm_sensor_name="irradiance",  # in save_forecasts_to_db, we catch this name and do the actual computation to get to the irradiance
@@ -45,28 +60,6 @@ mapping = [
         WAPI_sensor_name="cloud",
         unit="W/m²",
         event_resolution=timedelta(minutes=60),
-        attributes=weather_attributes,
+        attributes={**weather_attributes, **moment_attributes},
     ),
 ]
-
-
-# Sensors whose hourly values stand for a moment (the start of the hour), per weather provider, as far as we could establish.
-# Irradiance is a moment for each provider, as we compute it for the start of the hour ourselves.
-# WeatherAPI describes its hourly values as snapshots at the top of the hour, which its temperatures at airports agree with,
-# but for wind speed its documentation contradicts itself: a maximum, or a 10-minute average.
-# OpenWeatherMap does not say what its hourly values stand for.
-sensors_with_values_for_a_moment = {
-    "OWM": ("irradiance",),
-    "WAPI": ("temperature", "cloud cover", "irradiance"),
-}
-
-
-def get_interpolation_attributes(sensor_name: str, provider: str) -> dict[str, str]:
-    """Get the attributes that let FlexMeasures (from v1.3.0) forecast with a smooth signal, rather than one that jumps every hour.
-
-    Values for a moment are joined by straight lines.
-    Other values count as hourly averages (the default of ``cell-method``), and get a curve that preserves them.
-    """
-    if sensor_name in sensors_with_values_for_a_moment.get(provider, ()):
-        return {"cell-method": "point", "interpolate": "linear"}
-    return {"interpolate": "monotone"}

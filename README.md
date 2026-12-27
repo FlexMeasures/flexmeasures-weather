@@ -17,19 +17,24 @@ Supported sensor names are `temperature` (°C), `wind speed` (m/s), `cloud cover
 
 **Sensor registration** by coordinates looks for an asset at exactly those coordinates. It reuses a single matching asset or, when several match, the weather station if there is exactly one. Otherwise it lists the matches and asks you to select one with `--asset-id`. If no asset is found, it creates a public weather station. It does not search nearby locations. `WEATHER_STATION_NAME` controls the name used for new stations. The sensors it creates get the attribute `"weather_sensor": true`. Running it again for a sensor that already exists adds this attribute if it is missing.
 
-**What the values stand for** matters when they are used to forecast a sensor with a finer resolution, such as 15-minute solar production. Weather changes gradually, so importing forecasts sets attributes on each weather sensor that let FlexMeasures (from v1.3.0) interpolate its hourly values, rather than hold each for the hour:
+**What the values stand for** matters when they are used to forecast a sensor with a finer resolution, such as 15-minute solar production. Weather changes gradually, so newly registered sensors get attributes that let FlexMeasures (from v1.3.0) interpolate their hourly values, rather than hold each for the hour:
 
-| Sensor | OpenWeatherMap | Weather API |
+| Sensor | Taken to be | Attributes |
 |---|---|---|
-| `temperature` | assumed hourly average | moment |
-| `wind speed` | assumed hourly average | assumed hourly average |
-| `cloud cover` | assumed hourly average | moment |
-| `irradiance` | moment | moment |
+| `temperature`, `cloud cover`, `irradiance` | the value at the start of the hour, joined by straight lines | `cell-method: point`, `interpolate: linear` |
+| `wind speed` | the average over the hour, preserved by a smooth curve | `interpolate: monotone` |
 
-- A *moment* (`cell-method: point` and `interpolate: linear`) is the start of the hour, and values are joined by straight lines. We compute irradiance for that moment ourselves. Weather API [describes](https://blog.weatherapi.com/hourly-forecast-interpolation-sub-hourly-weather-api/) its hourly values as snapshots at the top of the hour.
-- An *assumed hourly average* (`interpolate: monotone`) gets a smooth curve that preserves each average. This is an assumption, because the provider does not say what the value stands for, or, for the wind speed of Weather API, contradicts itself.
+We compute irradiance for the start of the hour ourselves. The rest is our best estimate, as the providers' documentation is incomplete: Weather API [describes](https://blog.weatherapi.com/hourly-forecast-interpolation-sub-hourly-weather-api/) its hourly values as snapshots at the top of the hour, but contradicts itself on wind speed, and OpenWeatherMap does not say what its values stand for.
 
-To choose otherwise, set either attribute on the sensor yourself: the plugin leaves sensors that have one alone. For instance, `interpolate: step-after` holds each value for the hour. For the same reason, update these attributes yourself if you switch providers.
+Sensors registered before this was added keep their attributes. To update them all at once (first try it with `--dry-run`, which only lists the changes):
+
+```sh
+flexmeasures weather update-sensors
+```
+
+To choose otherwise, set either attribute on the sensor yourself: the command leaves sensors that have one alone. For instance, `interpolate: step-after` holds each value for the hour.
+
+**Switching providers** does not require new sensors, as these attributes are the same for each provider. Forecasts of both providers are recorded under the same source name, though (`Weather`, by default). To tell them apart, change `WEATHER_DATA_SOURCE_NAME` along with `WEATHER_PROVIDER`.
 
 There is no separate weather-plugin command to create a station, but FlexMeasures provides general asset commands. If the `weather station` asset type does not exist yet, create it with `flexmeasures add asset-type --name "weather station"`. Then use its ID to create a public asset with a unique name:
 
