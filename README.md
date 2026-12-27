@@ -17,6 +17,20 @@ Supported sensor names are `temperature` (°C), `wind speed` (m/s), `cloud cover
 
 **Sensor registration** by coordinates looks for an asset at exactly those coordinates. It reuses a single matching asset or, when several match, the weather station if there is exactly one. Otherwise it lists the matches and asks you to select one with `--asset-id`. If no asset is found, it creates a public weather station. It does not search nearby locations. `WEATHER_STATION_NAME` controls the name used for new stations. The sensors it creates get the attribute `"weather_sensor": true`. Running it again for a sensor that already exists adds this attribute if it is missing.
 
+**What the values stand for** matters when they are used to forecast a sensor with a finer resolution, such as 15-minute solar production. Weather changes gradually, so importing forecasts sets attributes on each weather sensor that let FlexMeasures (from v1.3.0) interpolate its hourly values, rather than hold each for the hour:
+
+| Sensor | OpenWeatherMap | Weather API |
+|---|---|---|
+| `temperature` | assumed hourly average | moment |
+| `wind speed` | assumed hourly average | assumed hourly average |
+| `cloud cover` | assumed hourly average | moment |
+| `irradiance` | moment | moment |
+
+- A *moment* (`cell-method: point` and `interpolate: linear`) is the start of the hour, and values are joined by straight lines. We compute irradiance for that moment ourselves. Weather API [describes](https://blog.weatherapi.com/hourly-forecast-interpolation-sub-hourly-weather-api/) its hourly values as snapshots at the top of the hour.
+- An *assumed hourly average* (`interpolate: monotone`) gets a smooth curve that preserves each average. This is an assumption, because the provider does not say what the value stands for, or, for the wind speed of Weather API, contradicts itself.
+
+To choose otherwise, set either attribute on the sensor yourself: the plugin leaves sensors that have one alone. For instance, `interpolate: step-after` holds each value for the hour. For the same reason, update these attributes yourself if you switch providers.
+
 There is no separate weather-plugin command to create a station, but FlexMeasures provides general asset commands. If the `weather station` asset type does not exist yet, create it with `flexmeasures add asset-type --name "weather station"`. Then use its ID to create a public asset with a unique name:
 
 ```sh

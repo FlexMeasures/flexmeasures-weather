@@ -4,8 +4,10 @@ from datetime import timedelta
 import pytest
 from flexmeasures.data.models.time_series import Sensor, TimedBelief
 from flexmeasures.data.models.generic_assets import GenericAsset, GenericAssetType
+from flexmeasures.data.schemas.attributes import validate_special_attributes
 
 from ... import WEATHER_SENSOR_ATTRIBUTE
+from ...sensor_specs import get_interpolation_attributes, mapping
 from ..commands import collect_weather_data
 from ...utils import weather
 from .utils import mock_api_response
@@ -229,3 +231,69 @@ def test_get_weather_forecasts_no_close_sensors(
         print(result.output)
         assert "Reported task get-weather-forecasts status as True" in result.output
         assert "no sufficiently close weather sensor found" in caplog.text
+
+
+AVERAGE = {"interpolate": "monotone"}
+MOMENT = {"cell-method": "point", "interpolate": "linear"}
+
+
+@pytest.mark.parametrize(
+    "provider, own_attributes, expected_temperature",
+    [
+        ("OWM", {}, AVERAGE),
+        ("WAPI", {}, MOMENT),
+        # a sensor's own choice is left alone
+        ("WAPI", {"interpolate": "step-after"}, {"interpolate": "step-after"}),
+        ("WAPI", {"cell-method": "mean"}, {"cell-method": "mean"}),
+    ],
+)
+def test_sensors_say_how_to_interpolate(
+    app,
+    fresh_db,
+    monkeypatch,
+    run_as_cli,
+    add_weather_sensors_fresh_db,
+    provider,
+    own_attributes,
+    expected_temperature,
+):
+    """Importing forecasts sets the attributes for interpolation on existing sensors, once, and keeps their other attributes."""
+    temperature = add_weather_sensors_fresh_db["temperature"]
+    wind = add_weather_sensors_fresh_db["wind"]
+    temperature.attributes = {"daily_seasonality": True, **own_attributes}
+    fresh_db.session.commit()
+    temperature_id, wind_id = temperature.id, wind.id
+    station = wind.generic_asset
+    args = ["--location", f"{station.latitude},{station.longitude}"]
+    monkeypatch.setitem(app.config, "WEATHERAPI_KEY", "dummy")
+    monkeypatch.setitem(app.config, "WEATHER_PROVIDER", provider)
+    monkeypatch.setattr(weather, "call_api", mock_api_response)
+
+    runner = app.test_cli_runner()
+    first = runner.invoke(collect_weather_data, args)
+    assert "Reported task get-weather-forecasts status as True" in first.output
+    fresh_db.session.rollback()  # only what the command committed counts
+    fresh_db.session.expire_all()
+
+    assert fresh_db.session.get(Sensor, temperature_id).attributes == {
+        "daily_seasonality": True,
+        **expected_temperature,
+    }
+    assert fresh_db.session.get(Sensor, wind_id).attributes == AVERAGE
+    assert f"Set on sensor wind speed (ID {wind_id})" in first.output
+    second = runner.invoke(collect_weather_data, args)
+    assert "Set on sensor" not in second.output
+
+
+@pytest.mark.parametrize("provider", ["OWM", "WAPI"])
+def test_irradiance_is_for_a_moment(provider):
+    """We compute irradiance for the start of the hour, whichever provider the cloud cover comes from."""
+    assert get_interpolation_attributes("irradiance", provider) == MOMENT
+
+
+def test_flexmeasures_accepts_the_interpolation_attributes():
+    for spec in mapping:
+        for provider in ("OWM", "WAPI"):
+            attributes = get_interpolation_attributes(spec["fm_sensor_name"], provider)
+            for key, value in attributes.items():
+                validate_special_attributes(key, value)
