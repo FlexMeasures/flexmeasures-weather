@@ -100,10 +100,13 @@ def test_update_sensors(app, fresh_db, add_weather_sensors_fresh_db):
     assert most_recent == [0, 100, 200]
     runner = app.test_cli_runner()
 
-    result = runner.invoke(update_weather_sensors, ["--dry-run"])
+    # with --yes, as the question for confirmation would also keep the sensors as they are
+    result = runner.invoke(update_weather_sensors, ["--dry-run", "--yes"])
     assert f"temperature (ID {temperature_id})" in result.output
     assert "gets a resolution of zero" in result.output
     assert "gets a smooth curve in forecasts" in result.output
+    assert "Dry run: nothing was changed" in result.output
+    assert saved(fresh_db, temperature_id).event_resolution == HOUR
     result = runner.invoke(update_weather_sensors, input="n\n")
     assert "Update 2 weather sensor(s)?" in result.output
     assert result.exit_code != 0

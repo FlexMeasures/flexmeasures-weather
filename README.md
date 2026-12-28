@@ -36,9 +36,11 @@ We compute irradiance for the start of the hour ourselves. The rest is our best 
    flexmeasures weather update-sensors --dry-run
    ```
 
-4. Run it without `--dry-run`. To update some sensors only, pass `--sensor <sensor-id>` for each.
+4. Run it without `--dry-run`. To update some sensors only, pass `--sensor <sensor-id>` for each. All data of the converted sensors is rewritten, so with millions of values, allow for some minutes and free disk space.
 
-Sensors keep their IDs and data, including when each forecast was recorded. Check reports and other uses that rely on an hourly resolution of these sensors. Sensors on which you (or their asset) set the attribute `interpolate` or `cell-method` are left alone. For instance, `interpolate: step-after` keeps holding each hourly value for the hour.
+Sensors keep their IDs and data, including when each forecast was recorded. Check reports and other uses that rely on an hourly resolution of these sensors. In particular, FlexMeasures averages hourly sensors when asked for a coarser resolution, but takes the value at the start of each period from sensors with a resolution of zero. For instance, a report that reads the temperature with `resolution: P1D` gets the average of each day before the update, and the temperature at midnight after it. Such a report can average the values itself, by reading them without a `resolution` and using the transformations `resample` and `mean`.
+
+Sensors on which you (or their asset) set the attribute `interpolate` or `cell-method` are left alone. For instance, `interpolate: step-after` keeps holding each hourly value for the hour.
 
 **Switching providers** does not require new sensors, as they are set up the same way for each provider. Forecasts of both providers are recorded under the same source name, though (`Weather`, by default). To tell them apart, change `WEATHER_DATA_SOURCE_NAME` along with `WEATHER_PROVIDER`.
 
