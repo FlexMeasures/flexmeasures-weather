@@ -110,7 +110,13 @@ This does not require registered sensors. The entries are taken from the provide
 To add as plugin to an existing FlexMeasures system, add "/path/to/flexmeasures-weather-repo/flexmeasures_weather" to your FlexMeasures config file,
 using the FLEXMEASURES_PLUGINS setting (a list).
 
-Alternatively, if you installed this plugin as a package (e.g. via `pip install -e .` from the repository), then "flexmeasures_weather" suffices.
+Alternatively, if you installed this plugin as a package, then "flexmeasures_weather" suffices. To install a [release](https://github.com/FlexMeasures/flexmeasures-weather/releases), such as v0.1.0:
+
+```sh
+pip install git+https://github.com/FlexMeasures/flexmeasures-weather@v0.1.0
+```
+
+To install the package from a local copy of the repository, run `pip install -e .` in it.
 
 To enable weather forecast functionality, two PostgreSQL extensions must be installed. Run the following SQL commands in your database:
 
@@ -202,3 +208,17 @@ or:
 Try it:
 
     pre-commit run --all-files --show-diff-on-failure
+
+
+### Releasing
+
+The version of this plugin comes from git tags: tag `v0.1.0` gives version `0.1.0`. The [changelog](CHANGELOG.md) says what is in each release.
+
+To release a new version:
+
+1. Open a pull request that gives the changes under "Unreleased" in the changelog their version and date, and merge it.
+2. Tag the merged commit on `main`, with a `v` in front of the version: `git tag -s -a vX.Y.Z -m "vX.Y.Z"`.
+3. Push only that tag: `git push origin vX.Y.Z`.
+4. Add a release on GitHub, based on the tag, with the text from the changelog.
+
+This plugin is not on PyPI.
