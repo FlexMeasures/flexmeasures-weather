@@ -212,7 +212,7 @@ Try it:
 
 ### Releasing
 
-The version of this plugin comes from git tags: tag `v0.1.0` gives version `0.1.0`. The [changelog](CHANGELOG.md) says what is in each release.
+The version of this plugin comes from git tags: tag `v0.1.0` gives version `0.1.0`. The [changelog](CHANGELOG.md) says what is in each release. Each pull request gets the milestone of the version that it will be released in.
 
 To release a new version:
 
@@ -220,5 +220,6 @@ To release a new version:
 2. Tag the merged commit on `main`, with a `v` in front of the version: `git tag -s -a vX.Y.Z -m "vX.Y.Z"`.
 3. Push only that tag: `git push origin vX.Y.Z`.
 4. Add a release on GitHub, based on the tag, with the text from the changelog.
+5. Close the milestone of this version, and create one for the next version if there is none yet.
 
 This plugin is not on PyPI.
