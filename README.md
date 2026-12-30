@@ -13,9 +13,36 @@ flexmeasures weather register-weather-sensor --name "wind speed" --latitude 30 -
 flexmeasures weather register-weather-sensor --name "cloud cover" --latitude 30 --longitude 40
 ```
 
-Supported sensor names are `temperature` (°C), `wind speed` (m/s), `cloud cover` (%) and `irradiance` (W/m²). Irradiance is calculated from the location, time and forecast cloud cover. All four sensors have an hourly resolution. The optional `--timezone` for registration defaults to UTC.
+Supported sensor names are `temperature` (°C), `wind speed` (m/s), `cloud cover` (%) and `irradiance` (W/m²). Irradiance is calculated from the location, time and forecast cloud cover. All forecasts are hourly. The optional `--timezone` for registration defaults to UTC.
 
 **Sensor registration** by coordinates looks for an asset at exactly those coordinates. It reuses a single matching asset or, when several match, the weather station if there is exactly one. Otherwise it lists the matches and asks you to select one with `--asset-id`. If no asset is found, it creates a public weather station. It does not search nearby locations. `WEATHER_STATION_NAME` controls the name used for new stations. The sensors it creates get the attribute `"weather_sensor": true`. Running it again for a sensor that already exists adds this attribute if it is missing.
+
+**What the values stand for** decides the resolution of new sensors, and matters when they are used to forecast a sensor with a finer resolution, such as 15-minute solar production:
+
+| Sensor | Taken to be | Resolution | In such forecasts |
+|---|---|---|---|
+| `temperature`, `cloud cover`, `irradiance` | the value at the start of each hour | zero (instantaneous) | joined by straight lines |
+| `wind speed` | the average over each hour | one hour | a smooth curve that preserves the averages (from FlexMeasures v1.3.0, by the attribute `interpolate: monotone`) |
+
+We compute irradiance for the start of the hour ourselves. The rest is our best estimate, as the providers' documentation is incomplete: Weather API [describes](https://blog.weatherapi.com/hourly-forecast-interpolation-sub-hourly-weather-api/) its hourly values as snapshots at the top of the hour, but contradicts itself on wind speed, and OpenWeatherMap does not say what its values stand for.
+
+**Updating existing sensors:** earlier versions of this plugin registered all sensors with an hourly resolution. Those still get forecasts, but from FlexMeasures v1.3.0 on, forecasts with a finer resolution hold each of their values for the hour. To update them:
+
+1. Make a backup of the database (such as with `flexmeasures db-ops dump`), as the change of resolution cannot be undone with a command.
+2. Pause weather imports.
+3. See what would change:
+
+   ```sh
+   flexmeasures weather update-sensors --dry-run
+   ```
+
+4. Run it without `--dry-run`. To update some sensors only, pass `--sensor <sensor-id>` for each. All data of the converted sensors is rewritten, so with millions of values, allow for some minutes and free disk space.
+
+Sensors keep their IDs and data, including when each forecast was recorded. Check reports and other uses that rely on an hourly resolution of these sensors. In particular, FlexMeasures averages hourly sensors when asked for a coarser resolution, but takes the value at the start of each period from sensors with a resolution of zero. For instance, a report that reads the temperature with `resolution: P1D` gets the average of each day before the update, and the temperature at midnight after it. Such a report can average the values itself, by reading them without a `resolution` and using the transformations `resample` and `mean`.
+
+Sensors on which you (or their asset) set the attribute `interpolate` or `cell-method` are left alone. For instance, `interpolate: step-after` keeps holding each hourly value for the hour.
+
+**Switching providers** does not require new sensors, as they are set up the same way for each provider. Forecasts of both providers are recorded under the same source name, though (`Weather`, by default). To tell them apart, change `WEATHER_DATA_SOURCE_NAME` along with `WEATHER_PROVIDER`.
 
 There is no separate weather-plugin command to create a station, but FlexMeasures provides general asset commands. If the `weather station` asset type does not exist yet, create it with `flexmeasures add asset-type --name "weather station"`. Then use its ID to create a public asset with a unique name:
 

@@ -17,7 +17,7 @@ from flexmeasures.data.utils import save_to_db
 
 from flexmeasures_weather import DEFAULT_MAXIMAL_DEGREE_LOCATION_DISTANCE
 from .locating import find_weather_sensor_by_location
-from ..sensor_specs import mapping
+from ..sensor_specs import HOURLY, mapping
 from .modeling import (
     get_or_create_owm_data_source,
     get_or_create_owm_data_source_for_derived_data,
@@ -360,7 +360,9 @@ def get_weather_sensor(
         weather_sensor = None
     if (
         weather_sensor is not None
-        and weather_sensor.event_resolution != sensor_specs["event_resolution"]
+        # Sensors registered before we recorded moments are hourly, and still get forecasts.
+        and weather_sensor.event_resolution
+        not in (sensor_specs["event_resolution"], HOURLY)
     ):
         raise Exception(
             f"[FLEXMEASURES-WEATHER] The weather sensor found for {sensor_name} has an unfitting event resolution (should be {sensor_specs['event_resolution']}, but is {weather_sensor.event_resolution}."

@@ -4,6 +4,7 @@ from typing import Tuple, List, Optional
 
 import click
 from flask import current_app
+from sqlalchemy import select
 
 from flexmeasures.utils.grid_cells import LatLngGrid, get_cell_nums
 from flexmeasures import Sensor
@@ -13,6 +14,7 @@ from flexmeasures.data import db
 from flexmeasures.utils import flexmeasures_inflection
 
 from .. import WEATHER_SENSOR_ATTRIBUTE, WEATHER_STATION_TYPE_NAME
+from ..sensor_specs import HOURLY, mapping
 from .modeling import get_weather_station_by_asset_id
 
 
@@ -154,6 +156,23 @@ def find_weather_sensor_by_location(
         )
         return None
     return weather_sensor
+
+
+def find_hourly_weather_sensors() -> List[Sensor]:
+    """Find the hourly sensors that weather forecasts can be saved to: with a supported name, on a weather station or registered."""
+    sensors = db.session.scalars(
+        select(Sensor)
+        .filter(
+            Sensor.name.in_([spec["fm_sensor_name"] for spec in mapping]),
+            Sensor.event_resolution == HOURLY,
+        )
+        .order_by(Sensor.id)
+    )
+    return [
+        sensor
+        for sensor in sensors
+        if is_on_weather_station(sensor) or is_registered_weather_sensor(sensor)
+    ]
 
 
 def get_location_by_asset_id(asset_id: int) -> Tuple[float, float]:
