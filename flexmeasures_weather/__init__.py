@@ -33,7 +33,6 @@ WEATHER_STATION_TYPE_NAME = "weather station"
 WEATHER_SENSOR_ATTRIBUTE = "weather_sensor"
 DEFAULT_MAXIMAL_DEGREE_LOCATION_DISTANCE = 0.3
 
-__version__ = "0.1"
 __settings__ = {
     "WEATHER_FILE_PATH_LOCATION": dict(
         description="Location of JSON files (if you store weather data in this form). Absolute path.",
